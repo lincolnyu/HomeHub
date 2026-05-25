@@ -66,6 +66,7 @@ function expressionToFunction(source) {
     .replace(/\bOR\b/gi, "||")
     .replace(/\bNOT\b/gi, "!")
     .replace(/\^/g, "**")
+    .replace(/(?<![<>=!])=(?!=)/g, "===")
     .replace(/\b(sin|cos|tan|sqrt|abs|min|max|pow|exp|log)\s*\(/g, "Math.$1(");
   return new Function("x", "y", "z", `"use strict"; return Boolean(${normalized});`);
 }
@@ -145,27 +146,39 @@ function inferBounds(source) {
   for (const axis of ["x", "y", "z"]) {
     const upper = [...source.matchAll(new RegExp(`${axis}\\s*<\\s*=?\\s*(-?[0-9.]+)`, "g"))].map((m) => Number(m[1]));
     const lower = [...source.matchAll(new RegExp(`${axis}\\s*>\\s*=?\\s*(-?[0-9.]+)`, "g"))].map((m) => Number(m[1]));
+    const equal = [...source.matchAll(new RegExp(`${axis}\\s*=\\s*(-?[0-9.]+)`, "g"))].map((m) => Number(m[1]));
     if (upper.length) bounds[`max${axis.toUpperCase()}`] = Math.min(...upper);
     if (lower.length) bounds[`min${axis.toUpperCase()}`] = Math.max(...lower);
+    if (equal.length) {
+      bounds[`min${axis.toUpperCase()}`] = equal[0];
+      bounds[`max${axis.toUpperCase()}`] = equal[0];
+    }
   }
   return bounds;
 }
 
 function compileAll() {
   config = readConfig();
+  validateBounds(config.bounds);
   compiled.space = expressionToFunction(config.spaceSource);
   compiled.subspaces = config.subspaceSources.map(expressionToFunction);
   compiled.constraints = compileConstraintSides(config.spaceSource);
   compiled.isInside = (p) => compiled.space(p.x, p.y, p.z);
 }
 
+function validateBounds(bounds) {
+  if (bounds.minX > bounds.maxX || bounds.minY > bounds.maxY || bounds.minZ > bounds.maxZ) {
+    throw new Error("The boundary conditions do not leave any valid center positions.");
+  }
+}
+
 function randomInSpace() {
   const b = config.bounds;
   for (let attempts = 0; attempts < 10000; attempts += 1) {
     const p = {
-      x: randomBetween(b.minX + config.particleRadius, b.maxX - config.particleRadius),
-      y: randomBetween(b.minY + config.particleRadius, b.maxY - config.particleRadius),
-      z: randomBetween(b.minZ + config.particleRadius, b.maxZ - config.particleRadius),
+      x: randomBetween(b.minX, b.maxX),
+      y: randomBetween(b.minY, b.maxY),
+      z: randomBetween(b.minZ, b.maxZ),
     };
     if (compiled.isInside(p)) return p;
   }
@@ -176,16 +189,36 @@ function randomBetween(min, max) {
   return min + Math.random() * (max - min);
 }
 
-function randomVelocity(speedCap) {
+function randomVelocity(speedCap, position) {
   const speed = randomBetween(speedCap * 0.25, speedCap);
   const theta = Math.random() * TAU;
   const u = randomBetween(-1, 1);
   const planar = Math.sqrt(1 - u * u);
-  return {
+  const velocity = {
     x: speed * planar * Math.cos(theta),
     y: speed * planar * Math.sin(theta),
     z: speed * u,
   };
+  return constrainInitialVelocity(position, velocity);
+}
+
+function constrainInitialVelocity(position, velocity) {
+  const constrained = { ...velocity };
+  const probeStep = Math.max(1e-5, config.threshold, config.particleRadius * 0.01);
+  for (const axis of ["x", "y", "z"]) {
+    const positivePoint = { ...position, [axis]: position[axis] + probeStep };
+    const negativePoint = { ...position, [axis]: position[axis] - probeStep };
+    const positiveAllowed = compiled.isInside(positivePoint);
+    const negativeAllowed = compiled.isInside(negativePoint);
+    if (!positiveAllowed && !negativeAllowed) {
+      constrained[axis] = 0;
+    } else if (!positiveAllowed && constrained[axis] > 0) {
+      constrained[axis] *= -1;
+    } else if (!negativeAllowed && constrained[axis] < 0) {
+      constrained[axis] *= -1;
+    }
+  }
+  return constrained;
 }
 
 function generateParticles() {
@@ -205,7 +238,7 @@ function generateParticles() {
     if (!overlaps) {
       const id = particles.length;
       const speedCap = config.subspaceSettings[subspace].speedCap;
-      particles.push({ id, subspace, position, velocity: randomVelocity(speedCap), color: colorForSubspace(subspace) });
+      particles.push({ id, subspace, position, velocity: randomVelocity(speedCap, position), color: colorForSubspace(subspace) });
       accepted[subspace] += 1;
     }
   }
@@ -484,11 +517,13 @@ function drawProjection() {
   });
   for (const p of state.particles) {
     const c = toCanvas(p.position);
-    const r = Math.max(3, config.particleRadius * scaleFactor);
+    const r = config.particleRadius * scaleFactor;
+    const zRatio = (p.position.z - b.minZ) / Math.max(EPS, b.maxZ - b.minZ);
+    const alpha = 0.45 + 0.5 * zRatio;
     ctx.beginPath();
     ctx.arc(c.x, c.y, r, 0, TAU);
     ctx.fillStyle = p.color;
-    ctx.globalAlpha = 0.88;
+    ctx.globalAlpha = alpha;
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.strokeStyle = "#ffffff99";
@@ -581,8 +616,21 @@ function randomize() {
     generateParticles();
     render();
   } catch (error) {
+    clearSimulation();
     setMessage(error.message, true);
   }
+}
+
+function clearSimulation() {
+  state = { particles: [], time: 0, collisions: 0 };
+  initialParticles = [];
+  ctx.clearRect(0, 0, els.canvas.width, els.canvas.height);
+  ctx.fillStyle = "#0b0d0e";
+  ctx.fillRect(0, 0, els.canvas.width, els.canvas.height);
+  els.histograms.innerHTML = "";
+  els.timeReadout.textContent = "t = 0.000 s";
+  els.collisionReadout.textContent = "collisions = 0";
+  els.particleReadout.textContent = "particles = 0";
 }
 
 function setMessage(text, error = false) {
@@ -677,6 +725,7 @@ els.subspaceInput.addEventListener("change", () => {
     render();
     setMessage("");
   } catch (error) {
+    clearSimulation();
     setMessage(error.message, true);
   }
 });
@@ -687,6 +736,7 @@ els.subspaceSettings.addEventListener("change", () => {
     render();
     setMessage("");
   } catch (error) {
+    clearSimulation();
     setMessage(error.message, true);
   }
 });
@@ -698,6 +748,7 @@ for (const input of [els.spaceInput, els.histogramBins, els.particleRadius, els.
       render();
       setMessage("");
     } catch (error) {
+      clearSimulation();
       setMessage(error.message, true);
     }
   });
