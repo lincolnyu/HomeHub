@@ -427,3 +427,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Downloadable files (e.g. APKs) are maintained locally, not in git
+wwwroot/downloads/*

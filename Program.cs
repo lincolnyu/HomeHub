@@ -41,8 +41,13 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 
+// .apk is not in the default MIME map, so static files would otherwise 404 it.
+var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+contentTypes.Mappings[".apk"] = "application/vnd.android.package-archive";
+
 app.UseStaticFiles(new StaticFileOptions
 {
+    ContentTypeProvider = contentTypes,
     OnPrepareResponse = ctx =>
     {
         if (ctx.Context.Request.Path.StartsWithSegments("/data", StringComparison.OrdinalIgnoreCase))
