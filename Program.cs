@@ -1,6 +1,8 @@
-    using HomeHubApp.Pages.Naplan.Services;
+using HomeHubApp.Pages.Naplan.Services;
 
-    var builder = WebApplication.CreateBuilder(args);
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseWindowsService();
 
 // Add services to the container.
 builder.Services.AddRazorPages();
