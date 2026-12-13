@@ -2,7 +2,8 @@ namespace HomeHubApp.Pages.Arithmentic;
 
 public class Game
 {
-    public static Game CreateFromConfig(string configPath)
+    /// <param name="baseDirectory">Directory that a relative log file path in the config is resolved against.</param>
+    public static Game CreateFromConfig(string configPath, string baseDirectory)
     {
         // Exact same parsing logic as your original program
         string[] lines = System.IO.File.ReadAllLines(configPath);
@@ -10,7 +11,7 @@ public class Game
         var digitsOperand2 = int.Parse(lines[1]);
         var answersPerMin = double.Parse(lines[2]);
         var consecutiveCorrect = int.Parse(lines[3]);
-        var loggerFilePath = lines.Length > 4 && !string.IsNullOrWhiteSpace(lines[4]) ? lines[4] : null;
+        var loggerFilePath = lines.Length > 4 && !string.IsNullOrWhiteSpace(lines[4]) ? Path.GetFullPath(lines[4].Trim(), baseDirectory) : null;
 
         var (snc, sc, mnc, mc) = (0.9, 2.0, 2.1, 2.8);
         if (lines.Length > 5 && !string.IsNullOrWhiteSpace(lines[5]))

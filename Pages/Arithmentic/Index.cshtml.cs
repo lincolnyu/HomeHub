@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace HomeHubApp.Pages.Arithmentic;
 
-public class ArithmenticModel : PageModel
+public class ArithmenticModel(IWebHostEnvironment env) : PageModel
 {
     private static Game? _game;
     private static List<Answer> _loggedAnswers = [];
@@ -39,9 +39,13 @@ public class ArithmenticModel : PageModel
     public string? MinPerfQuestion => _game?.MinPerf.HasValue == true ? $"{_game.MinPerf.Value.op1}×{_game.MinPerf.Value.op2}" : null;
     public int ConsecutiveSuccess => _game?.ConsecutiveSuccess ?? 0;
 
+    // Resolve against the content root, not the working directory (System32 when running as a Windows service).
+    private Game CreateGame() =>
+        Game.CreateFromConfig(Path.Combine(env.ContentRootPath, "Pages", "Arithmentic", "multiplier.cfg"), env.ContentRootPath);
+
     public void OnGet()
     {
-        _game ??= Game.CreateFromConfig(@"Pages\Arithmentic\multiplier.cfg");
+        _game ??= CreateGame();
     }
 
     public IActionResult OnPostStart()
@@ -58,7 +62,7 @@ public class ArithmenticModel : PageModel
     public IActionResult OnGetRestart()
     {
         _gameStarted = false;
-        _game ??= Game.CreateFromConfig(@"Pages\Arithmentic\multiplier.cfg");
+        _game ??= CreateGame();
         return RedirectToPage();
     }
 
